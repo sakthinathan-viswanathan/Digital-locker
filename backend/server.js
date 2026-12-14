@@ -3,6 +3,7 @@ const express = require("express");
 const cors = require("cors");
 const { testConnection: testFirestore } = require("./config/firebase");
 const { testConnection: testSupabase } = require("./config/supabase");
+const { testConnection: testSmtp } = require("./config/mailer");
 
 const authRoutes = require("./routes/auth.routes");
 const folderRoutes = require("./routes/folder.routes");
@@ -54,4 +55,5 @@ app.listen(PORT, () => {
   console.log(`🔐 Digital Locker API running on port ${PORT}`);
   testFirestore();
   testSupabase();
+  testSmtp();
 });

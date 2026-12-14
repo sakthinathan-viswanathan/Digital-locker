@@ -27,6 +27,7 @@ function toFileResponse(id, data) {
 }
 
 async function uploadFile(req, res) {
+  let uploadedStoragePath;
   try {
     const { name, mimeType, folderId, base64 } = req.body;
 
@@ -49,12 +50,13 @@ async function uploadFile(req, res) {
 
     // Bytes live in Supabase Storage; Firestore only holds the metadata +
     // a pointer (storagePath) to the object.
-    const storagePath = `users/${req.user.id+req.user.name}/${crypto.randomUUID()}-${name}`;
+    const storagePath = `users/${req.user.id}/${crypto.randomUUID()}`;
     const { error: uploadError } = await supabase.storage.from(BUCKET).upload(storagePath, buffer, {
       contentType: mimeType,
       upsert: false,
     });
     if (uploadError) throw uploadError;
+    uploadedStoragePath = storagePath;
 
     const docData = {
       userId: req.user.id,
@@ -66,6 +68,7 @@ async function uploadFile(req, res) {
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
     };
     const docRef = await filesCol.add(docData);
+    uploadedStoragePath = undefined;
 
     res.status(201).json({
       file: {
@@ -78,6 +81,16 @@ async function uploadFile(req, res) {
       },
     });
   } catch (err) {
+    if (uploadedStoragePath) {
+      try {
+        const { error: cleanupError } = await supabase.storage.from(BUCKET).remove([uploadedStoragePath]);
+        if (cleanupError) {
+          console.error("uploadFile cleanup error:", cleanupError.message);
+        }
+      } catch (cleanupError) {
+        console.error("uploadFile cleanup error:", cleanupError.message);
+      }
+    }
     console.error("uploadFile error:", err);
     res.status(500).json({ message: "Upload failed. Please try again.", detail: err.message });
   }
@@ -147,11 +160,9 @@ async function deleteFile(req, res) {
     }
 
     const { storagePath } = snap.data();
-    const [{ error: storageError }] = await Promise.all([
-      supabase.storage.from(BUCKET).remove([storagePath]),
-      ref.delete(),
-    ]);
-    if (storageError) console.error("deleteFile storage warning:", storageError.message);
+    const { error: storageError } = await supabase.storage.from(BUCKET).remove([storagePath]);
+    if (storageError) throw storageError;
+    await ref.delete();
 
     res.json({ message: "File deleted" });
   } catch (err) {
